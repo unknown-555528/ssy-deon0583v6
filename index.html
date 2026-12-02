@@ -728,9 +728,12 @@
 <!-- FULL-WIDTH VIEW HISTORY BILL MODAL -->
 <div id="viewHistoryModal" class="modal-backdrop">
   <div class="modal-card modal-card-wide">
-    <div class="modal-title" style="padding: 0 4px;">
-      <span id="viewHistoryModalTitle">🧾 Saved Bill Receipt</span>
-      <button class="btn-gray" onclick="closeViewHistoryModal()">✕</button>
+    <div class="modal-title" style="padding: 0 4px; gap: 6px;">
+      <span id="viewHistoryModalTitle" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;">🧾 Saved Bill Receipt</span>
+      <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+        <button type="button" class="btn-green" style="width:auto; min-height:33px; padding:6px 10px; font-size:12px;" id="viewModalShareBtn">📤 Share</button>
+        <button type="button" class="btn-gray" onclick="closeViewHistoryModal()">✕</button>
+      </div>
     </div>
     <div class="modal-preview-wrap" style="margin: 8px 0;">
       <div id="viewHistoryReceiptText" class="modal-preview"></div>
@@ -1838,6 +1841,14 @@ function printViaRawBT() {
     updateReceiptPreviewOnly();
   }
 
+  function shareReceiptOnWhatsApp(receiptText) {
+    triggerHaptic(10);
+    const fence = String.fromCharCode(96, 96, 96);
+    const formatted = `${fence}\n${receiptText.trim()}\n${fence}`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(formatted)}`;
+    window.open(waUrl, '_blank');
+  }
+
   function viewBillFromHistory(billId) {
     const history = loadBillHistory();
     const found = history.find(h => h.id === billId);
@@ -1855,12 +1866,16 @@ function printViaRawBT() {
       `🧾 ${found.custName || 'Walk-in'} (${found.items.length})`;
     document.getElementById('viewHistoryReceiptText').innerText = receiptObj.text;
 
+    document.getElementById('viewModalShareBtn').onclick = () => {
+      shareReceiptOnWhatsApp(receiptObj.text);
+    };
+
     document.getElementById('viewModalCopyBtn').onclick = () => {
       copyBillFromHistory(found.id);
       closeViewHistoryModal();
     };
 
-document.getElementById('viewModalPrintBtn').onclick = () => {
+    document.getElementById('viewModalPrintBtn').onclick = () => {
       sendPlainTextToRawBT(receiptObj.text);
     };
 
