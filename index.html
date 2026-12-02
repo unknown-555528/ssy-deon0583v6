@@ -1841,12 +1841,131 @@ function printViaRawBT() {
     updateReceiptPreviewOnly();
   }
 
-  function shareReceiptOnWhatsApp(receiptText) {
+function shareReceiptAsCleanText(billData) {
+    const shop = (shopDisplayName.trim() || DEFAULT_SHOP_NAME).toUpperCase();
+    const now = new Date(billData.timestamp || Date.now());
+    const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit' });
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+    let msg = `*${shop}*\n`;
+    msg += `Date: ${dateStr} | Time: ${timeStr}\n`;
+    if (billData.custName && billData.custName.trim()) {
+      msg += `Cust: ${billData.custName.trim()}\n`;
+    }
+    msg += `------------------------\n`;
+
+    let billTotal = 0;
+    (billData.items || []).forEach((item, idx) => {
+      const amt = item.qty * item.rate;
+      billTotal += amt;
+      msg += `${idx + 1}. *${item.name}*\n`;
+      msg += `   ${item.qty} x ₹${item.rate} = *₹${amt}*\n`;
+    });
+
+    msg += `------------------------\n`;
+    msg += `Items: ${(billData.items || []).length}\n`;
+    msg += `*BILL TOTAL: ₹${billTotal}*\n`;
+
+    const prev = parseInt(billData.prevBaaki, 10) || 0;
+    const paid = parseInt(billData.cashPaid, 10) || 0;
+
+    if (prev > 0 || paid > 0) {
+      const netTotal = billTotal + prev;
+      if (prev > 0) {
+        msg += `Prev Baaki: ₹${prev}\n`;
+        msg += `*NET TOTAL: ₹${netTotal}*\n`;
+      }
+      if (paid > 0) {
+        msg += `Cash Paid: ₹${paid}\n`;
+        msg += `*NEW BAAKI: ₹${netTotal - paid}*\n`;
+      }
+    }
+
+    msg += `------------------------`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+  }
+
+  function generateReceiptPngFile(receiptText, custName) {
+    const lines = String(receiptText || '').replace(/\s+$/, '').split('\n');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const fontStack = 'bold 28px "Courier New", Courier, monospace';
+    const lineHeight = 42;
+    const padX = 44;
+    const padY = 48;
+
+    ctx.font = fontStack;
+    let maxWidth = ctx.measureText('--------------------------------').width;
+    lines.forEach(line => {
+      const w = ctx.measureText(line).width;
+      if (w > maxWidth) maxWidth = w;
+    });
+
+    canvas.width = Math.ceil(maxWidth + padX * 2);
+    canvas.height = Math.ceil(lines.length * lineHeight + padY * 2);
+
+    // Pure white receipt background + crisp outer border (visible in WhatsApp Light & Dark mode)
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+
+    // Subtle top and bottom dashed tear lines
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(22, 22);
+    ctx.lineTo(canvas.width - 22, 22);
+    ctx.moveTo(22, canvas.height - 22);
+    ctx.lineTo(canvas.width - 22, canvas.height - 22);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw razor-sharp monospace receipt text
+    ctx.font = fontStack;
+    ctx.fillStyle = '#090d16';
+    ctx.textBaseline = 'top';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, padX, padY + idx * lineHeight);
+    });
+
+    // Synchronous DataURL -> File conversion preserves Android/iOS share user-gesture permission
+    const dataUrl = canvas.toDataURL('image/png');
+    const binary = atob(dataUrl.split(',')[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const safeCust = String(custName || 'Bill')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .substring(0, 20) || 'Bill';
+
+    return new File([bytes], `Receipt_${safeCust}.png`, { type: 'image/png' });
+  }
+
+  async function shareReceiptOnWhatsApp(billData, receiptText) {
     triggerHaptic(10);
-    const fence = String.fromCharCode(96, 96, 96);
-    const formatted = `${fence}\n${receiptText.trim()}\n${fence}`;
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(formatted)}`;
-    window.open(waUrl, '_blank');
+    try {
+      const pngFile = generateReceiptPngFile(receiptText, billData.custName);
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+        await navigator.share({
+          files: [pngFile],
+          title: `${shopDisplayName || DEFAULT_SHOP_NAME} Receipt`
+        });
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return;
+      }
+    }
+    shareReceiptAsCleanText(billData);
   }
 
   function viewBillFromHistory(billId) {
@@ -1867,7 +1986,7 @@ function printViaRawBT() {
     document.getElementById('viewHistoryReceiptText').innerText = receiptObj.text;
 
     document.getElementById('viewModalShareBtn').onclick = () => {
-      shareReceiptOnWhatsApp(receiptObj.text);
+      shareReceiptOnWhatsApp(found, receiptObj.text);
     };
 
     document.getElementById('viewModalCopyBtn').onclick = () => {
